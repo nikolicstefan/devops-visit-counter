@@ -34,7 +34,6 @@ APP_IMAGE_LATEST := $(APP_IMAGE):latest
 
 VERSIONS_SCRIPT_PATH := scripts/versions.sh
 HEALTHCHECK_SCRIPT_PATH := scripts/healthcheck.sh
-K8S_MANIFEST_PATH := kubernetes.yaml
 CI_WORKFLOW_PATH := .github/workflows/ci.yml
 
 SERVICE ?=
@@ -81,14 +80,16 @@ export
 	compose-logs-app \
 	compose-ps \
 	compose-tests \
-	k8s-build \
-	k8s-config \
-	k8s-up \
-	k8s-down \
-	k8s-reset \
-	k8s-status \
-	k8s-logs \
+	k8s-build-image \
+	k8s-kustomize \
+	k8s-dry-run \
+	k8s-apply \
+	k8s-deploy \
 	k8s-port-forward \
+	k8s-delete \
+	k8s-reset \
+	k8s-get \
+	k8s-logs \
 	k8s-tests \
 	checks \
 	formats \
@@ -349,46 +350,23 @@ compose-tests:
 	$(MAKE) healthcheck URL="$(APP_URL):$(APP_PUBLIC_PORT)"; \
 	$(MAKE) test-visits-persistence SAVED_VISITS="$$VISITS"
 
-k8s-build:
+k8s-build-image:
 	$(MAKE) docker-build
 
-k8s-config:
-	kubectl create configmap visit-counter \
-		--from-env-file=.env \
-		--dry-run=client \
-		-o yaml \
-	| \
-	kubectl apply -f -
+k8s-kustomize:
+	kubectl kustomize .
 
-k8s-up:
-	$(MAKE) k8s-build
-	$(MAKE) k8s-config
-	kubectl apply -f $(K8S_MANIFEST_PATH)
-	kubectl rollout restart deployment/visit-counter
+k8s-dry-run:
+	kubectl apply --dry-run=server -k .
+
+k8s-apply:
+	kubectl apply -k .
 	kubectl rollout status deployment/redis --timeout=120s
 	kubectl rollout status deployment/visit-counter --timeout=120s
 
-k8s-down:
-	kubectl delete \
-		configmap/visit-counter \
-		deployment/visit-counter \
-		service/visit-counter \
-		deployment/redis \
-		service/redis \
-		--ignore-not-found=true
-
-k8s-reset:
-	$(MAKE) k8s-down
-	kubectl delete \
-		pvc/redis-data \
-		--ignore-not-found=true
-	$(MAKE) k8s-up
-
-k8s-status:
-	kubectl get deployments,pods,services,pvc
-
-k8s-logs:
-	kubectl logs deployment/visit-counter --follow --tail=100
+k8s-deploy:
+	$(MAKE) k8s-build-image
+	$(MAKE) k8s-apply
 
 k8s-port-forward:
 	kubectl port-forward \
@@ -396,17 +374,43 @@ k8s-port-forward:
 		$(APP_PUBLIC_PORT):$(APP_PORT) \
 		> /dev/null 2>&1 &
 
+k8s-delete:
+	kubectl delete \
+		deployment/visit-counter \
+		deployment/redis \
+		service/visit-counter \
+		service/redis \
+		--ignore-not-found=true \
+		--cascade=foreground
+	kubectl delete \
+		configmap \
+		--selector=app=visit-counter \
+		--ignore-not-found=true
+
+k8s-reset:
+	$(MAKE) k8s-delete
+	kubectl delete \
+		pvc/redis-data \
+		--ignore-not-found=true
+	$(MAKE) k8s-deploy
+
+k8s-get:
+	kubectl get deployments,pods,services,configmaps,pvc
+
+k8s-logs:
+	kubectl logs deployment/visit-counter --follow --tail=100
+
 k8s-tests:
 	@set -eu; \
-	trap '$(MAKE) compose-down' EXIT; \
-	$(MAKE) k8s-up; \
+	trap '$(MAKE) k8s-delete' EXIT; \
+	$(MAKE) k8s-deploy; \
 	$(MAKE) k8s-port-forward; \
 	$(MAKE) healthcheck URL=$(APP_URL):$(APP_PUBLIC_PORT); \
 	$(MAKE) test-index; \
 	VISITS="$$($(MAKE) --silent --no-print-directory test-visits)"; \
 	test -n "$$VISITS"; \
-	kubectl delete pod -l app=redis; \
-	kubectl rollout status deployment/redis; \
+	kubectl delete pod -l app=redis --wait=true; \
+	kubectl rollout status deployment/redis --timeout=120s; \
 	$(MAKE) test-visits-persistence SAVED_VISITS="$$VISITS"
 
 checks:
@@ -423,6 +427,7 @@ checks:
 	$(MAKE) compose-config
 	$(MAKE) ci-lint
 	$(MAKE) compose-tests
+	$(MAKE) k8s-tests
 
 formats:
 	$(MAKE) py-format

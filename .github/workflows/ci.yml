@@ -49,6 +49,10 @@ jobs:
           make check
           make dry-run
 
+      - name: Load Makefile variables
+        id: vars
+        run: make export-vars >> "$GITHUB_OUTPUT"
+
       - name: Check Bash scripts
         run: |
           make shell-check SCRIPT=scripts/versions.sh
@@ -75,8 +79,34 @@ jobs:
       - name: Validate Docker Compose configuration
         run: make compose-config
 
-      - name: Build Docker image
+      - name: Build Docker application image
         run: make compose-build
 
-      - name: Run smoke tests
+      - name: Run Docker Compose integration tests
         run: make compose-tests
+
+      - name: Create Kubernetes cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: ${{steps.vars.outputs.app_name}}
+          version: v${{steps.vars.outputs.kind_version}}
+          node_image: ${{steps.vars.outputs.kind_node_image}}
+          kubectl_version: v${{steps.vars.outputs.kubectl_version}}
+
+      - name: Validate Kubernetes manifests
+        run: |
+          make k8s-lint
+          make k8s-dry-run
+
+      - name: Build Kubernetes application image
+        run: make k8s-build-image
+
+      - name: Load images into Kind
+        run: make k8s-kind-load-images
+
+      - name: Run Kubernetes integration tests
+        run: make k8s-tests K8S_IMAGE_PRELOADED=true
+
+      - name: Delete Kubernetes cluster
+        if: always()
+        run: make k8s-kind-delete-cluster

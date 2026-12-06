@@ -21,13 +21,21 @@ REDIS_VOLUME := "$(REDIS_VOLUME_NAME):/data"
 CHECKMAKE_WORKDIR := /
 CHECKMAKE_VOLUME := "$(CURDIR)/Makefile:/Makefile:ro"
 CHECKMAKE_INI_VOLUME := "$(CURDIR)/checkmake.ini:/checkmake.ini:ro"
+KUBECONFORM_WORKDIR := /work
+KUBECONFORM_VOLUME := "$(CURDIR):$(KUBECONFORM_WORKDIR):ro"
 ACTIONLINT_WORKDIR := /repo
 ACTIONLINT_VOLUME := "$(CURDIR):$(ACTIONLINT_WORKDIR)"
+
+K8S_VERSION := 1.36.1
+KUBECTL_VERSION := 1.36.1
+KIND_VERSION := 0.33.0
 
 CHECKMAKE_IMAGE := quay.io/checkmake/checkmake:v0.3.2
 ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12
 ACT_RUNNER_IMAGE := catthehacker/ubuntu:act-24.04
 HADOLINT_IMAGE := hadolint/hadolint:v2.15.1
+KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0-alpine
+KIND_NODE_IMAGE = kindest/node:v$(K8S_VERSION)
 REDIS_IMAGE := redis:8.10.3-alpine3.23
 APP_IMAGE := $(APP_NAME)
 APP_IMAGE_LATEST := $(APP_IMAGE):latest
@@ -37,14 +45,16 @@ HEALTHCHECK_SCRIPT_PATH := scripts/healthcheck.sh
 CI_WORKFLOW_PATH := .github/workflows/ci.yml
 
 SERVICE ?=
+K8S_IMAGE_PRELOADED ?= false
 
 export
 
 .PHONY: \
 	history \
-	versions \
 	check \
 	dry-run \
+	export-vars \
+	versions \
 	shell-check \
 	py-format \
 	py-format-check \
@@ -56,6 +66,8 @@ export
 	docker-lint \
 	compose-lint \
 	compose-config \
+	k8s-lint \
+	k8s-dry-run \
 	ci-lint \
 	ci-run \
 	uvicorn-run \
@@ -80,6 +92,18 @@ export
 	compose-logs-app \
 	compose-ps \
 	compose-tests \
+	k8s-build-image \
+	k8s-kind-load-images \
+	k8s-kind-delete-cluster \
+	k8s-kustomize \
+	k8s-apply \
+	k8s-deploy \
+	k8s-port-forward \
+	k8s-delete \
+	k8s-reset \
+	k8s-get \
+	k8s-logs \
+	k8s-tests \
 	checks \
 	formats \
 	build \
@@ -89,6 +113,22 @@ export
 
 history:
 	git log --oneline --graph --all --decorate
+
+check:
+	docker run --rm \
+		--volume $(CHECKMAKE_VOLUME) \
+		--volume $(CHECKMAKE_INI_VOLUME) \
+		--workdir $(CHECKMAKE_WORKDIR) \
+		$(CHECKMAKE_IMAGE)
+
+dry-run:
+	$(MAKE) --dry-run --warn-undefined-variables history >/dev/null
+
+export-vars:
+	@echo "app_name=$(APP_NAME)"
+	@echo "kubectl_version=$(KUBECTL_VERSION)"
+	@echo "kind_version=$(KIND_VERSION)"
+	@echo "kind_node_image=$(KIND_NODE_IMAGE)"
 
 versions:
 	@test -f "$(VERSIONS_SCRIPT_PATH)" || { \
@@ -100,16 +140,6 @@ versions:
 		chmod +x "$(VERSIONS_SCRIPT_PATH)"; \
 	fi
 	"$(VERSIONS_SCRIPT_PATH)"
-
-check:
-	docker run --rm \
-		--volume $(CHECKMAKE_VOLUME) \
-		--volume $(CHECKMAKE_INI_VOLUME) \
-		--workdir $(CHECKMAKE_WORKDIR) \
-		$(CHECKMAKE_IMAGE)
-
-dry-run:
-	$(MAKE) --dry-run --warn-undefined-variables history > /dev/null
 
 shell-check:
 	@test -n "$(SCRIPT)" || { \
@@ -153,6 +183,20 @@ compose-lint:
 
 compose-config:
 	$(COMPOSE) config --quiet
+
+k8s-lint:
+	$(MAKE) --silent --no-print-directory k8s-kustomize | \
+	docker run --rm --interactive \
+		--volume $(KUBECONFORM_VOLUME) \
+		--workdir $(KUBECONFORM_WORKDIR) \
+		$(KUBECONFORM_IMAGE) \
+		-strict \
+		-summary \
+		-kubernetes-version $(K8S_VERSION) \
+		-
+
+k8s-dry-run:
+	kubectl apply --dry-run=server -k .
 
 ci-lint:
 	docker run --rm \
@@ -254,8 +298,7 @@ docker-build:
 docker-image-size:
 	docker image inspect \
 		$(APP_IMAGE_LATEST) \
-		--format '{{.Size}}' \
-	| \
+		--format '{{.Size}}' | \
 	numfmt \
 		--to=iec \
 		--format="%.2f"
@@ -339,6 +382,81 @@ compose-tests:
 	$(MAKE) healthcheck URL="$(APP_URL):$(APP_PUBLIC_PORT)"; \
 	$(MAKE) test-visits-persistence SAVED_VISITS="$$VISITS"
 
+k8s-build-image:
+	$(MAKE) docker-build
+
+k8s-kind-load-images:
+	kind load docker-image \
+		$(APP_IMAGE_LATEST) \
+		$(REDIS_IMAGE) \
+		--name $(APP_NAME)
+
+k8s-kind-delete-cluster:
+	if command -v kind >/dev/null 2>&1; then \
+		kind delete cluster --name $(APP_NAME); \
+	fi
+
+k8s-kustomize:
+	kubectl kustomize .
+
+k8s-apply:
+	kubectl apply -k .
+	kubectl rollout status deployment/redis --timeout=120s
+	kubectl rollout status deployment/visit-counter --timeout=120s
+
+k8s-deploy:
+	$(MAKE) k8s-build-image
+	$(MAKE) k8s-apply
+
+k8s-port-forward:
+	kubectl port-forward \
+		service/visit-counter \
+		$(APP_PUBLIC_PORT):$(APP_PORT) \
+		>/dev/null 2>&1 &
+
+k8s-delete:
+	kubectl delete \
+		deployment/visit-counter \
+		deployment/redis \
+		service/visit-counter \
+		service/redis \
+		--ignore-not-found=true \
+		--cascade=foreground
+	kubectl delete \
+		configmap \
+		--selector=app=visit-counter \
+		--ignore-not-found=true
+
+k8s-reset:
+	$(MAKE) k8s-delete
+	kubectl delete \
+		pvc/redis-data \
+		--ignore-not-found=true
+	$(MAKE) k8s-deploy
+
+k8s-get:
+	kubectl get deployments,pods,services,configmaps,pvc
+
+k8s-logs:
+	kubectl logs deployment/visit-counter --follow --tail=100
+
+k8s-tests:
+	@set -eu; \
+	trap '$(MAKE) k8s-delete' EXIT; \
+	if [ "$(K8S_IMAGE_PRELOADED)" = "true" ]; then \
+		$(MAKE) k8s-apply; \
+	else \
+		$(MAKE) k8s-deploy; \
+	fi; \
+	$(MAKE) k8s-port-forward; \
+	$(MAKE) healthcheck URL=$(APP_URL):$(APP_PUBLIC_PORT); \
+	$(MAKE) test-index; \
+	VISITS="$$($(MAKE) --silent --no-print-directory test-visits)"; \
+	test -n "$$VISITS"; \
+	kubectl delete pod -l app=redis --wait=true; \
+	kubectl rollout status deployment/redis --timeout=120s; \
+	$(MAKE) test-visits-persistence SAVED_VISITS="$$VISITS"
+
 checks:
 	$(MAKE) check
 	$(MAKE) dry-run
@@ -351,8 +469,11 @@ checks:
 	$(MAKE) docker-lint
 	$(MAKE) compose-lint
 	$(MAKE) compose-config
+	$(MAKE) k8s-lint
+	$(MAKE) k8s-dry-run
 	$(MAKE) ci-lint
 	$(MAKE) compose-tests
+	$(MAKE) k8s-tests
 
 formats:
 	$(MAKE) py-format

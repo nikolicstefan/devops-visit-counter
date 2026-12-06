@@ -178,10 +178,13 @@ docker desktop version
 
 | Component | Version |
 |---|---|
-| Docker Desktop | 4.100.0 |
-| Docker CLI | 29.9.3 |
-| Docker Engine | 29.9.3 |
-| Docker Compose | 5.7.1 |
+| Docker Desktop | 4.101.0 |
+| Docker CLI | 29.10.1 |
+| Docker Engine | 29.10.1 |
+| Docker Compose | 5.8.1 |
+| Kubernetes Server | 1.36.1 |
+| Kubernetes Client | 1.36.1 |
+| Kustomize | 5.8.1 |
 
 <!-- END AUTO-GENERATED: runtime-versions -->
 
@@ -361,15 +364,18 @@ act --version
 
 | Component | Version |
 |---|---|
-| Windows | 25H2 (build 26200.9974) |
+| Windows | 26H2 (build 26300.9974) |
 | WSL | 3.0.5.0 |
 | WSL Kernel | 6.18.58.1 |
 | Ubuntu | 22.04.5 LTS |
 | Bash | 5.1.16 |
-| Visual Studio Code | 1.147.0 |
-| Docker Desktop | 4.100.0 |
-| Docker CLI | 29.9.3 |
-| Docker Engine | 29.9.3 |
+| Visual Studio Code | 1.149.0 |
+| Docker Desktop | 4.101.0 |
+| Docker CLI | 29.10.1 |
+| Docker Engine | 29.10.1 |
+| Kubernetes Server | 1.36.1 |
+| Kubernetes Client | 1.36.1 |
+| Kustomize | 5.8.1 |
 | Git | 2.34.1 |
 | curl | 7.81.0 |
 | GNU Make | 4.3 |

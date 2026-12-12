@@ -25,15 +25,11 @@ jobs:
       - name: Create .env file
         run: cp .env.example .env
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: .python-version
-
       - name: Set up uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.12.22"
+          version: "0.13.13"
+          python-version-file: .python-version
           enable-cache: true
 
       - name: Install ShellCheck
@@ -73,6 +69,9 @@ jobs:
       - name: Check Dockerfile
         run: make docker-lint
 
+      - name: Build and scan Docker application image
+        run: make trivy-scan
+
       - name: Check Docker Compose configuration
         run: make compose-lint
 
@@ -88,10 +87,10 @@ jobs:
       - name: Create Kubernetes cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
-          cluster_name: ${{steps.vars.outputs.app_name}}
-          version: v${{steps.vars.outputs.kind_version}}
-          node_image: ${{steps.vars.outputs.kind_node_image}}
-          kubectl_version: v${{steps.vars.outputs.kubectl_version}}
+          cluster_name: ${{ steps.vars.outputs.app_name }}
+          version: v${{ steps.vars.outputs.kind_version }}
+          node_image: ${{ steps.vars.outputs.kind_node_image }}
+          kubectl_version: v${{ steps.vars.outputs.kubectl_version }}
 
       - name: Validate Kubernetes manifests
         run: |

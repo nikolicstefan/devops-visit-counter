@@ -1,48 +1,55 @@
 -include .env
 
-APP_HOST := $(or $(strip $(APP_HOST)),127.0.0.1)
-APP_PORT := $(or $(strip $(APP_PORT)),8000)
-APP_PUBLIC_PORT := $(or $(strip $(APP_PUBLIC_PORT)),8080)
-
-REDIS_HOST := $(or $(strip $(REDIS_HOST)),redis)
-REDIS_PORT := $(or $(strip $(REDIS_PORT)),6379)
-
 RUFF_FMT := uv run ruff format
 RUFF_CHK := uv run ruff check
 COMPOSE := docker compose
 
+APP_NAME := $(or $(strip $(APP_NAME)),visit-counter)
+APP_HOST := $(or $(strip $(APP_HOST)),127.0.0.1)
+APP_PORT := $(or $(strip $(APP_PORT)),8000)
+APP_PUBLIC_PORT := $(or $(strip $(APP_PUBLIC_PORT)),8080)
 APP_URL := http://$(APP_HOST)
-APP_NAME := visit-counter
-REDIS_NAME := redis
-
 APP_NETWORK_NAME := app-net
+
+REDIS_NAME := $(or $(strip $(REDIS_NAME)),redis)
+REDIS_HOST := $(or $(strip $(REDIS_HOST)),redis)
+REDIS_PORT := $(or $(strip $(REDIS_PORT)),6379)
 REDIS_VOLUME_NAME := redis-data
 REDIS_VOLUME := "$(REDIS_VOLUME_NAME):/data"
+
 CHECKMAKE_WORKDIR := /
 CHECKMAKE_VOLUME := "$(CURDIR)/Makefile:/Makefile:ro"
 CHECKMAKE_INI_VOLUME := "$(CURDIR)/checkmake.ini:/checkmake.ini:ro"
+
 KUBECONFORM_WORKDIR := /work
 KUBECONFORM_VOLUME := "$(CURDIR):$(KUBECONFORM_WORKDIR):ro"
+
+TRIVY_VOLUME := "/var/run/docker.sock:/var/run/docker.sock"
+TRIVY_CACHE_VOLUME_NAME := trivy-cache
+TRIVY_CACHE_VOLUME := "$(TRIVY_CACHE_VOLUME_NAME):/root/.cache/"
+
 ACTIONLINT_WORKDIR := /repo
 ACTIONLINT_VOLUME := "$(CURDIR):$(ACTIONLINT_WORKDIR)"
+
+VERSIONS_SCRIPT_PATH := scripts/versions.sh
+HEALTHCHECK_SCRIPT_PATH := scripts/healthcheck.sh
+CI_WORKFLOW_PATH := .github/workflows/ci.yml
 
 K8S_VERSION := 1.36.1
 KUBECTL_VERSION := 1.36.1
 KIND_VERSION := 0.33.0
 
-CHECKMAKE_IMAGE := quay.io/checkmake/checkmake:v0.3.2
-ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12
-ACT_RUNNER_IMAGE := catthehacker/ubuntu:act-24.04
-HADOLINT_IMAGE := hadolint/hadolint:v2.15.1
-KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0-alpine
-KIND_NODE_IMAGE = kindest/node:v$(K8S_VERSION)
-REDIS_IMAGE := redis:8.10.3-alpine3.23
 APP_IMAGE := $(APP_NAME)
 APP_IMAGE_LATEST := $(APP_IMAGE):latest
+REDIS_IMAGE := redis:8.10.3-alpine3.23
 
-VERSIONS_SCRIPT_PATH := scripts/versions.sh
-HEALTHCHECK_SCRIPT_PATH := scripts/healthcheck.sh
-CI_WORKFLOW_PATH := .github/workflows/ci.yml
+CHECKMAKE_IMAGE := quay.io/checkmake/checkmake:v0.3.2
+HADOLINT_IMAGE := hadolint/hadolint:v2.15.1
+KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0-alpine
+KIND_NODE_IMAGE := kindest/node:v$(K8S_VERSION)
+TRIVY_IMAGE := aquasec/trivy:0.77.0
+ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12
+ACT_RUNNER_IMAGE := catthehacker/ubuntu:act-24.04
 
 SERVICE ?=
 K8S_IMAGE_PRELOADED ?= false
@@ -64,13 +71,13 @@ export
 	py-typecheck \
 	py-test \
 	docker-lint \
+	trivy-scan \
 	compose-lint \
 	compose-config \
 	k8s-lint \
 	k8s-dry-run \
 	ci-lint \
 	ci-run \
-	uvicorn-run \
 	test-index \
 	test-visits \
 	test-visits-persistence \
@@ -79,6 +86,7 @@ export
 	docker-network-rm \
 	docker-volume-rm \
 	docker-build \
+	docker-rebuild \
 	docker-image-size \
 	docker-run \
 	docker-stop \
@@ -104,8 +112,9 @@ export
 	k8s-get \
 	k8s-logs \
 	k8s-tests \
-	checks \
 	formats \
+	checks \
+	verify \
 	build \
 	up \
 	test \
@@ -178,6 +187,20 @@ docker-lint:
 	docker run --rm --interactive \
 		$(HADOLINT_IMAGE) < Dockerfile
 
+trivy-scan:
+	$(MAKE) docker-build
+	docker run --rm \
+		--volume $(TRIVY_VOLUME) \
+		--volume $(TRIVY_CACHE_VOLUME) \
+		$(TRIVY_IMAGE) \
+		image \
+		--no-progress \
+		--scanners vuln \
+		--severity HIGH,CRITICAL \
+		--ignore-unfixed \
+		--exit-code 1 \
+		$(APP_IMAGE)
+
 compose-lint:
 	uv run compose-lint
 
@@ -210,12 +233,6 @@ ci-run:
 		-W $(CI_WORKFLOW_PATH) \
 		-j checks \
 		-P ubuntu-24.04=$(ACT_RUNNER_IMAGE)
-
-uvicorn-run:
-	uv run uvicorn app.main:app \
-		--reload \
-		--host $(APP_HOST) \
-		--port $(APP_PUBLIC_PORT)
 
 define TEST_INDEX_SCRIPT
 import json
@@ -291,6 +308,12 @@ docker-volume-rm:
 
 docker-build:
 	docker build \
+		--build-arg APP_PORT=$(APP_PORT) \
+		--tag $(APP_IMAGE) \
+		.
+
+docker-rebuild:
+	docker build --no-cache \
 		--build-arg APP_PORT=$(APP_PORT) \
 		--tag $(APP_IMAGE) \
 		.
@@ -457,6 +480,11 @@ k8s-tests:
 	kubectl rollout status deployment/redis --timeout=120s; \
 	$(MAKE) test-visits-persistence SAVED_VISITS="$$VISITS"
 
+formats:
+	$(MAKE) py-format
+	$(MAKE) py-lint-fix
+	$(MAKE) py-typecheck
+
 checks:
 	$(MAKE) check
 	$(MAKE) dry-run
@@ -467,6 +495,7 @@ checks:
 	$(MAKE) py-typecheck
 	$(MAKE) py-test
 	$(MAKE) docker-lint
+	$(MAKE) trivy-scan
 	$(MAKE) compose-lint
 	$(MAKE) compose-config
 	$(MAKE) k8s-lint
@@ -475,10 +504,9 @@ checks:
 	$(MAKE) compose-tests
 	$(MAKE) k8s-tests
 
-formats:
-	$(MAKE) py-format
-	$(MAKE) py-lint-fix
-	$(MAKE) py-typecheck
+verify:
+	$(MAKE) checks
+	$(MAKE) ci-run
 
 build:
 	$(MAKE) compose-build

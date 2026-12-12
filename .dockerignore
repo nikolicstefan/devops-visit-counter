@@ -28,7 +28,10 @@
 scripts/
 tests/
 .dockerignore
+checkmake.ini
 compose.yaml
 Dockerfile
+kubernetes.yaml
+kustomization.yaml
 Makefile
 README.md

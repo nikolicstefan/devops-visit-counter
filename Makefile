@@ -76,8 +76,8 @@ export
 	compose-config \
 	k8s-lint \
 	k8s-dry-run \
-	ci-lint \
-	ci-run \
+	workflows-lint \
+	workflow-checks-run \
 	test-index \
 	test-visits \
 	test-visits-persistence \
@@ -221,14 +221,14 @@ k8s-lint:
 k8s-dry-run:
 	kubectl apply --dry-run=server -k .
 
-ci-lint:
+workflows-lint:
 	docker run --rm \
 		--volume $(ACTIONLINT_VOLUME) \
 		--workdir $(ACTIONLINT_WORKDIR) \
 		$(ACTIONLINT_IMAGE) \
 		-color
 
-ci-run:
+workflow-checks-run:
 	act push \
 		-W $(CI_WORKFLOW_PATH) \
 		-j checks \
@@ -500,13 +500,13 @@ checks:
 	$(MAKE) compose-config
 	$(MAKE) k8s-lint
 	$(MAKE) k8s-dry-run
-	$(MAKE) ci-lint
+	$(MAKE) workflows-lint
 	$(MAKE) compose-tests
 	$(MAKE) k8s-tests
 
 verify:
 	$(MAKE) checks
-	$(MAKE) ci-run
+	$(MAKE) workflow-checks-run
 
 build:
 	$(MAKE) compose-build

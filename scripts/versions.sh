@@ -205,6 +205,44 @@ docker_compose_version() {
         sed -E 's/^Docker Compose version v?([^ ]+).*/\1/'
 }
 
+k8s_server_version() {
+    local output
+
+    if ! output="$(kubectl version --output=yaml 2>/dev/null)"; then
+        printf 'Not available'
+        return
+    fi
+
+    printf '%s\n' "$output" |
+        yq '.serverVersion' |
+        sed -n 's/^[[:space:]]*gitVersion:[[:space:]]*v*//p'
+}
+
+k8s_client_version() {
+    local output
+
+    if ! output="$(kubectl version --client --output=yaml 2>/dev/null)"; then
+        printf 'Not available'
+        return
+    fi
+
+    printf '%s\n' "$output" |
+        sed -n 's/^[[:space:]]*gitVersion:[[:space:]]*v*//p'
+}
+
+kustomize_version() {
+    local output
+
+    if ! output="$(kubectl version --client --output=yaml 2>/dev/null)"; then
+        printf 'Not available'
+        return
+    fi
+
+    printf '%s\n' "$output" |
+        yq '.kustomizeVersion' |
+        sed 's/^v//'
+}
+
 # Generate development environment table
 
 {
@@ -220,6 +258,9 @@ docker_compose_version() {
     row 'Docker Desktop' "$(docker_desktop_version)"
     row 'Docker CLI' "$(docker_cli_version)"
     row 'Docker Engine' "$(docker_engine_version)"
+    row 'Kubernetes Server' "$(k8s_server_version)"
+    row 'Kubernetes Client' "$(k8s_client_version)"
+    row 'Kustomize' "$(kustomize_version)"
     row 'Git' "$(git_version)"
     row 'curl' "$(curl_version)"
     row 'GNU Make' "$(make_version)"
@@ -243,6 +284,9 @@ docker_compose_version() {
     row 'Docker CLI' "$(docker_cli_version)"
     row 'Docker Engine' "$(docker_engine_version)"
     row 'Docker Compose' "$(docker_compose_version)"
+    row 'Kubernetes Server' "$(k8s_server_version)"
+    row 'Kubernetes Client' "$(k8s_client_version)"
+    row 'Kustomize' "$(kustomize_version)"
 } > "$RUNTIME_TABLE"
 
 # Replace generated sections in README.md

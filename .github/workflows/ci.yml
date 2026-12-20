@@ -25,15 +25,11 @@ jobs:
       - name: Create .env file
         run: cp .env.example .env
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: .python-version
-
       - name: Set up uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.12.22"
+          version: "0.13.13"
+          python-version-file: .python-version
           enable-cache: true
 
       - name: Install ShellCheck
@@ -44,10 +40,19 @@ jobs:
       - name: Install project dependencies
         run: uv sync --locked --dev
 
+      - name: Check Makefile
+        run: |
+          make check
+          make dry-run
+
+      - name: Load Makefile variables
+        id: vars
+        run: make export-vars >> "$GITHUB_OUTPUT"
+
       - name: Check Bash scripts
         run: |
-          make shellcheck SCRIPT=scripts/versions.sh
-          make shellcheck SCRIPT=scripts/healthcheck.sh
+          make shell-check SCRIPT=scripts/versions.sh
+          make shell-check SCRIPT=scripts/healthcheck.sh
 
       - name: Check Ruff formatting
         run: make py-format-check
@@ -61,14 +66,46 @@ jobs:
       - name: Run pytest
         run: make py-test
 
-      - name: Run Hadolint
+      - name: Check Dockerfile
         run: make docker-lint
 
-      - name: Validate Docker Compose configuration
+      - name: Build and scan Docker application image
+        run: make trivy-scan
+
+      - name: Check Docker Compose configuration
         run: make compose-lint
 
-      - name: Build Docker image
+      - name: Validate Docker Compose configuration
+        run: make compose-config
+
+      - name: Build Docker application image
         run: make compose-build
 
-      - name: Run smoke tests
+      - name: Run Docker Compose integration tests
         run: make compose-tests
+
+      - name: Create Kubernetes cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: ${{ steps.vars.outputs.app_name }}
+          version: v${{ steps.vars.outputs.kind_version }}
+          node_image: ${{ steps.vars.outputs.kind_node_image }}
+          kubectl_version: v${{ steps.vars.outputs.kubectl_version }}
+
+      - name: Validate Kubernetes manifests
+        run: |
+          make k8s-lint
+          make k8s-dry-run
+
+      - name: Build Kubernetes application image
+        run: make k8s-build-image
+
+      - name: Load images into Kind
+        run: make k8s-kind-load-images
+
+      - name: Run Kubernetes integration tests
+        run: make k8s-tests K8S_IMAGE_PRELOADED=true
+
+      - name: Delete Kubernetes cluster
+        if: always()
+        run: make k8s-kind-delete-cluster

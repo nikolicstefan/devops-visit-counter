@@ -1,5 +1,11 @@
 # Visit Counter
+
 [![CI](https://github.com/nikolicstefan/devops-visit-counter/actions/workflows/ci.yml/badge.svg)](https://github.com/nikolicstefan/devops-visit-counter/actions/workflows/ci.yml)
+![Status](https://shields.io/badge/Status-Work%20in%20Progress-eab308)
+
+> [!WARNING]
+> **Documentation Under Construction:** This README is currently a work in progress and may be incomplete.
+
 
 A lightweight containerized web application built with FastAPI and Redis
 that tracks visits using an atomic counter. The project demonstrates
@@ -16,7 +22,7 @@ with Docker Compose.
                  HTTP Client
                       |
                       v
-              localhost:8000
+               127.0.0.1:8080
                       |
                       v
                Docker Compose
@@ -99,7 +105,7 @@ application's `/health` endpoint.
 The script accepts the application base URL:
 
 ```bash
-./scripts/healthcheck.sh http://localhost:8000
+./scripts/healthcheck.sh http://127.0.0.1:8080
 ```
 
 The script:
@@ -113,7 +119,7 @@ The script:
 The script can also be executed through Make:
 
 ```bash
-make healthcheck URL=http://localhost:8000
+make healthcheck URL=http://127.0.0.1:8080
 ```
 
 ## Configuration
@@ -126,7 +132,9 @@ The `.env.example` file provides the required configuration:
 
 | Variable | Description | Example |
 |---|---|---|
-| `APP_PORT` | Application listening port | `8000` |
+| `APP_HOST` | Application host address | `127.0.0.1` |
+| `APP_PORT` | Application internal container listening port | `8000` |
+| `APP_PUBLIC_PORT` | Application exposed host port | `8080` |
 | `REDIS_HOST` | Redis service hostname | `redis` |
 | `REDIS_PORT` | Redis service port | `6379` |
 
@@ -176,10 +184,13 @@ docker desktop version
 
 | Component | Version |
 |---|---|
-| Docker Desktop | 4.98.0 |
-| Docker CLI | 29.9.2 |
-| Docker Engine | 29.9.2 |
-| Docker Compose | 5.6.1 |
+| Docker Desktop | 4.103.0 |
+| Docker CLI | 29.10.2 |
+| Docker Engine | 29.10.2 |
+| Docker Compose | 5.8.1 |
+| Kubernetes Server | 1.36.1 |
+| Kubernetes Client | 1.36.1 |
+| Kustomize | 5.8.1 |
 
 <!-- END AUTO-GENERATED: runtime-versions -->
 
@@ -216,14 +227,14 @@ docker build -t visit-counter .
 Run the container independently:
 
 ```bash
-docker run --rm -p 8000:8000 visit-counter
+docker run --rm -p 8080:8000 visit-counter
 ```
 
 ### Compose Configuration
 
 The Compose configuration currently defines a single application service.
 
-- Host port `8000` is mapped to container port `8000`.
+- Host port `8080` is mapped to container port `8000`.
 - The container uses the restart policy `unless-stopped`.
 - A healthcheck periodically verifies that the application responds
   successfully to HTTP requests.
@@ -263,13 +274,13 @@ docker compose ps --all
 
 The application is available at:
 
-**http://localhost:8000/**
+**http://127.0.0.1:8080/**
 
 Test the API:
 
 ```bash
-curl --fail-with-body --show-error http://localhost:8000/
-curl --fail-with-body --show-error http://localhost:8000/visits/
+curl --fail-with-body --show-error http://127.0.0.1:8080/
+curl --fail-with-body --show-error http://127.0.0.1:8080/visits
 ```
 
 View application logs:
@@ -293,10 +304,10 @@ The volume preserves counter data when containers are stopped and recreated.
 To verify persistence:
 
 ```bash
-curl --fail-with-body --show-error http://localhost:8000/visits
+curl --fail-with-body --show-error http://127.0.0.1:8080/visits
 docker compose down
 docker compose up -d
-curl --fail-with-body --show-error http://localhost:8000/visits
+curl --fail-with-body --show-error http://127.0.0.1:8080/visits
 ```
 
 The counter continues from its previously stored value.
@@ -359,15 +370,18 @@ act --version
 
 | Component | Version |
 |---|---|
-| Windows | 25H2 (build 26200.9711) |
-| WSL | 2.1.5.0 |
-| WSL Kernel | 5.15.146.1 |
+| Windows | 26H2 (build 26300.10251) |
+| WSL | 3.0.5.0 |
+| WSL Kernel | 6.18.58.1 |
 | Ubuntu | 22.04.5 LTS |
 | Bash | 5.1.16 |
-| Visual Studio Code | 1.145.2 |
-| Docker Desktop | 4.98.0 |
-| Docker CLI | 29.9.2 |
-| Docker Engine | 29.9.2 |
+| Visual Studio Code | 1.150.0 |
+| Docker Desktop | 4.103.0 |
+| Docker CLI | 29.10.2 |
+| Docker Engine | 29.10.2 |
+| Kubernetes Server | 1.36.1 |
+| Kubernetes Client | 1.36.1 |
+| Kustomize | 5.8.1 |
 | Git | 2.34.1 |
 | curl | 7.81.0 |
 | GNU Make | 4.3 |
@@ -397,16 +411,14 @@ Dependencies are declared in `pyproject.toml` and locked in `uv.lock`.
 Start the development server:
 
 ```bash
-make run
+make uvicorn-run
 ```
 
 The application is available at:
 
-http://127.0.0.1:8000/
+**http://127.0.0.1:8080/**
 
 ### Code Quality and Testing
-
-The project uses Ruff for linting and formatting, mypy for static type checking, and pytest for automated testing.
 
 Format the source code:
 
@@ -422,13 +434,15 @@ make checks
 
 The checks include:
 
-- Bash syntax validation and ShellCheck
+- Makefile checking
+- Bash scripts checking
 - Ruff formatting validation
 - Ruff linting
 - mypy type checking
 - pytest
-- Hadolint linting
-- actionlint linting
+- Dockerfile linting
+- compose.yaml linting
+- ci.yml linting
 
 ## CI Pipeline
 
@@ -445,18 +459,29 @@ The workflow is defined in `.github/workflows/ci.yml`.
 
 1. Check out the repository.
 2. Create `.env` file from `.env.example`.
-2. Set up Python and uv.
-3. Install ShellCheck and project dependencies.
-4. Validate Bash scripts using ShellCheck.
-5. Check Python formatting with Ruff.
-6. Run Ruff linting.
-7. Run mypy type checking.
-8. Run automated tests using pytest.
-9. Lint the Dockerfile using Hadolint.
-10. Validate the Docker Compose configuration.
-11. Build the Docker image using Docker Compose.
-12. Run smoke tests.
+3. Set up Python and uv.
+4. Install ShellCheck and project dependencies.
+5. Run Makefile checking.
+6. Run Bash scripts checking.
+7. Check Python formatting with Ruff.
+8. Run Ruff linting.
+9. Run mypy type checking.
+10. Run automated tests using pytest.
+11. Lint the Dockerfile using Hadolint.
+12. Lint the Docker Compose configuration using compose-lint.
+13. Validate the Docker Compose configuration.
+14. Build the Docker image using Docker Compose.
+15. Run smoke tests.
 
 ## Tools and AI Usage
 
 **ChatGPT**, **Gemini** and **Claude** are used for technical explanations, architectural discussions, documentation, and troubleshooting.
+
+## Notes
+
+### Multi-stage Docker build
+
+| Build Type | Image Size |
+| :--- | :--- |
+| **Single-stage Build** | 134.42 MiB |
+| **Multi-stage Build** | 65.90 MiB |

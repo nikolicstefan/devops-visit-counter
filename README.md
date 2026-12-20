@@ -1,5 +1,11 @@
 # Visit Counter
+
 [![CI](https://github.com/nikolicstefan/devops-visit-counter/actions/workflows/ci.yml/badge.svg)](https://github.com/nikolicstefan/devops-visit-counter/actions/workflows/ci.yml)
+![Status](https://shields.io/badge/Status-Work%20in%20Progress-eab308)
+
+> [!WARNING]
+> **Documentation Under Construction:** This README is currently a work in progress and may be incomplete.
+
 
 A lightweight containerized web application built with FastAPI and Redis
 that tracks visits using an atomic counter. The project demonstrates
@@ -178,9 +184,9 @@ docker desktop version
 
 | Component | Version |
 |---|---|
-| Docker Desktop | 4.101.0 |
-| Docker CLI | 29.10.1 |
-| Docker Engine | 29.10.1 |
+| Docker Desktop | 4.103.0 |
+| Docker CLI | 29.10.2 |
+| Docker Engine | 29.10.2 |
 | Docker Compose | 5.8.1 |
 | Kubernetes Server | 1.36.1 |
 | Kubernetes Client | 1.36.1 |
@@ -364,15 +370,15 @@ act --version
 
 | Component | Version |
 |---|---|
-| Windows | 26H2 (build 26300.9974) |
+| Windows | 26H2 (build 26300.10251) |
 | WSL | 3.0.5.0 |
 | WSL Kernel | 6.18.58.1 |
 | Ubuntu | 22.04.5 LTS |
 | Bash | 5.1.16 |
-| Visual Studio Code | 1.149.0 |
-| Docker Desktop | 4.101.0 |
-| Docker CLI | 29.10.1 |
-| Docker Engine | 29.10.1 |
+| Visual Studio Code | 1.150.0 |
+| Docker Desktop | 4.103.0 |
+| Docker CLI | 29.10.2 |
+| Docker Engine | 29.10.2 |
 | Kubernetes Server | 1.36.1 |
 | Kubernetes Client | 1.36.1 |
 | Kustomize | 5.8.1 |
